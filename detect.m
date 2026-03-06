@@ -1,43 +1,39 @@
-function [test_bboxes, test_confidences, test_image_ids] = detect(w,b,test_dir, stride, window_size, ...
-    n_scale, reduce_ratio, ftype)
-%initialize
+function [test_bboxes, test_confidences, test_image_ids] = detect(w, b, test_dir, ...
+    stride, window_size, n_scale, reduce_ratio, ftype)
+% DETECT Run sliding window detection with a single feature type.
+%   ftype: 1 = HOG, 2 = LBP
+
 test_bboxes = [];
 test_confidences = [];
-test_image_ids = cell(0,1);
-
+test_image_ids = cell(0, 1);
 
 testfiles = dir(test_dir);
 testfiles = testfiles(3:end);
-n = size(testfiles,1);
-for i = 1:n
-    if rem(i,20) == 0
-        i/n
-    end
-    test_img = rgb2gray(imread([test_dir,testfiles(i).name]));
-    [samples, bboxes] = get_sliding_window_samples(test_img,  stride, window_size,n_scale, reduce_ratio, ftype);
-    all_confidences = samples*w+b;
-     
-    cur_test_bboxes = [];
-    cur_test_confidences = [];
-    cur_test_image_ids = cell(0,1);
-    
-    for j = 1:size(all_confidences,1)
-        if(all_confidences(j) > 0)
-            cur_test_confidences = [cur_test_confidences; all_confidences(j)];
-            cur_test_bboxes = [cur_test_bboxes; bboxes(j,:)];
-            cur_test_image_ids = [cur_test_image_ids; [testfiles(i).name]];
-        end
-    end
-    if (~isempty(cur_test_confidences))
-        is_maximum = nmss(cur_test_bboxes, cur_test_confidences);
-        cur_test_confidences = cur_test_confidences(is_maximum,:);
-        cur_test_bboxes = cur_test_bboxes(is_maximum,:);
-        cur_test_image_ids = cur_test_image_ids(is_maximum,:);
-    
-        test_bboxes = [test_bboxes; cur_test_bboxes];
-        test_confidences = [test_confidences; cur_test_confidences];
-        test_image_ids = [test_image_ids; cur_test_image_ids];
-    end
-end
-end
+n = size(testfiles, 1);
 
+for i = 1:n
+    if rem(i, 20) == 0
+        fprintf('Processing %d/%d\n', i, n);
+    end
+    test_img = rgb2gray(imread(fullfile(test_dir, testfiles(i).name)));
+    [samples, bboxes] = get_sliding_window_samples(test_img, stride, ...
+        window_size, n_scale, reduce_ratio, ftype);
+    confidences = samples * w + b;
+
+    % Filter positive detections (vectorized)
+    pos_mask = confidences > 0;
+    cur_bboxes = bboxes(pos_mask, :);
+    cur_confs = confidences(pos_mask);
+
+    if ~isempty(cur_confs)
+        is_max = nmss(cur_bboxes, cur_confs);
+        cur_bboxes = cur_bboxes(is_max, :);
+        cur_confs = cur_confs(is_max);
+        n_det = size(cur_bboxes, 1);
+
+        test_bboxes = [test_bboxes; cur_bboxes];
+        test_confidences = [test_confidences; cur_confs];
+        test_image_ids = [test_image_ids; repmat({testfiles(i).name}, n_det, 1)];
+    end
+end
+end

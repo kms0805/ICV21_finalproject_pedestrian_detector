@@ -1,22 +1,31 @@
 function record = info_from_anno(filename)
-fd = fopen(filename,'rt');
+% INFO_FROM_ANNO Parse INRIA annotation file to extract image name and bounding boxes.
 
+fid = fopen(filename, 'rt');
 record.imgname = [];
 record.objects.bbox = [];
-namestr = 'Image filename : %q';
-bboxstr = 'Bounding box for object %d "PASperson" (Xmin, Ymin) - (Xmax, Ymax) : (%d, %d) - (%d, %d)';
-notEOF=1;
-while(notEOF)
-    line=fgetl(fd);
-    notEOF=ischar(line);
-    if(strncmp(line,namestr,14))
-        name = strread(line,namestr);
-        record.imgname = char(name);
-    end
-    if(strncmp(line,bboxstr,8))
-        [obj,xmin,ymin,xmax,ymax] = strread(line,bboxstr);
-        record.objects(obj).bbox = [xmin ymin xmax ymax];
+
+name_prefix = 'Image filename';
+bbox_prefix = 'Bounding';
+
+while true
+    line = fgetl(fid);
+    if ~ischar(line), break; end
+
+    if strncmp(line, name_prefix, numel(name_prefix))
+        tokens = regexp(line, '"(.+)"', 'tokens');
+        if ~isempty(tokens)
+            record.imgname = tokens{1}{1};
+        end
+    elseif strncmp(line, bbox_prefix, numel(bbox_prefix))
+        nums = regexp(line, '(\d+)\D+(\d+)\D+(\d+)\D+(\d+)\D+(\d+)', 'tokens');
+        if ~isempty(nums)
+            vals = str2double(nums{1});
+            obj_idx = vals(1);
+            record.objects(obj_idx).bbox = vals(2:5);
+        end
     end
 end
-fclose(fd);    
+
+fclose(fid);
 end
