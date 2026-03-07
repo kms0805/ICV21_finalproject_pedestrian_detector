@@ -1,150 +1,85 @@
 % Introduction to Computer Vision Assignment #4 (Final Project)
 % < Sliding Window-based Object Detection >
-% SNU ECE 2018-14643 김민성
+% SNU ECE 2018-14643
 
-%%
 clear;
 clc;
-%% -----------------  dir setting ----------------------
-%directories
-images_train_pos_dir = 'INRIAPerson/train_64x128_H96/pos/';
-images_train_neg_dir = 'INRIAPerson/Train/neg/';
-images_test_pos_dir = 'INRIAPerson/Test/pos/';
-annos_test_pos_dir = 'INRIAPerson/Test/annotations/';
-%% ------------------------ training ------------------------
 
-h = 128;
-w = 64;
-[pos_list, npos] = getimglist_for_train(images_train_pos_dir,h,w,1);
-[neg_list, nneg] = getimglist_for_train(images_train_neg_dir,h,w,0);
-%% positive sample's HOG feature 
-pos_feature_list = getHOGs(pos_list,[8 8],[2 2]);
-%% negative sample's HOG feature
-neg_feature_list = getHOGs(neg_list,[8 8],[2 2]);
-%% Train svm
-%%dataset setting
-X = [pos_feature_list; neg_feature_list];
-y = zeros(npos+nneg,1);
-y(1:npos) = 1;
-%%fitting
-svm_model = fitcsvm(X,y,'BoxConstraint',1);
-%%
-w = svm_model.Beta;
-b = svm_model.Bias; 
-%% ------------------- Testing ------------------------
-%ground truth 정보를 담은 파일을 생성하였다.
-write_gt_from_anno(annos_test_pos_dir);
-%% detect
+%% Directory Settings
+train_pos_dir = 'INRIAPerson/train_64x128_H96/pos/';
+train_neg_dir = 'INRIAPerson/Train/neg/';
+test_pos_dir  = 'INRIAPerson/Test/pos/';
+test_anno_dir = 'INRIAPerson/Test/annotations/';
+
+%% Load Training Data
+win_h = 128;
+win_w = 64;
+[pos_list, npos] = getimglist_for_train(train_pos_dir, win_h, win_w, 1);
+[neg_list, nneg] = getimglist_for_train(train_neg_dir, win_h, win_w, 0);
+
+%% Detection Parameters
+stride = 8;
+window_size = [128 64];
+n_scale = 10;
+reduce_ratio = 0.8;
+gt_file = 'gt.txt';
+hog_cell = [8 8];
+hog_block = [2 2];
+lbp_cell = [6 12];
+
+%% Generate Ground Truth
+write_gt_from_anno(test_anno_dir);
+
+%% =================== 1. HOG + SVM ===================
+pos_hog = getHOGs(pos_list, hog_cell, hog_block);
+neg_hog = getHOGs(neg_list, hog_cell, hog_block);
+[w_hog, b_hog] = train_svm(pos_hog, neg_hog, npos, nneg);
+
 tic
-[test_bboxes, test_confidences, test_image_ids] = detect(w,b,images_test_pos_dir, 8, [128 64], 10, 0.8, 1);
+[bboxes, confs, img_ids] = detect(w_hog, b_hog, test_pos_dir, ...
+    stride, window_size, n_scale, reduce_ratio, 1);
 toc
-%% evaluate
-[gt_ids, gt_bboxes, gt_isclaimed, tp, fp, duplicate_detections] = evaluate_detections(test_bboxes, test_confidences, test_image_ids, 'gt.txt',1);
-%%
-visualize_detections_by_image(test_bboxes, test_confidences, test_image_ids, tp, fp, images_test_pos_dir, 'gt.txt');
 
+[gt_ids, gt_bboxes, gt_isclaimed, tp, fp, dup] = ...
+    evaluate_detections(bboxes, confs, img_ids, gt_file, 1);
+visualize_detections_by_image(bboxes, confs, img_ids, tp, fp, test_pos_dir, gt_file);
 
-
-
-
-
-
-
-
-
-
-
-%% --------------------- cascade ---------------------------------------------
+%% =================== 2. Cascade ===================
 blocks = getblocks_bbox();
-%% training cascade
-cascade_classifier = training_cascade_classifier(pos_list, neg_list, blocks, 0.01, 0.7, 0.9975);
-%% detect cascade
+cascade_clf = training_cascade_classifier(pos_list, neg_list, blocks, 0.01, 0.7, 0.9975);
+
 tic
-[test_bboxes, test_confidences, test_image_ids] = detect_cascade(cascade_classifier,images_test_pos_dir, 8, [128 64], 10, 0.8);
+[bboxes, confs, img_ids] = detect_cascade(cascade_clf, test_pos_dir, ...
+    stride, window_size, n_scale, reduce_ratio);
 toc
-%% evaluate
-[gt_ids, gt_bboxes, gt_isclaimed, tp, fp, duplicate_detections] = evaluate_detections(test_bboxes, ...
-    test_confidences, test_image_ids, 'gt.txt',1);
-%%
-visualize_detections_by_image(test_bboxes, test_confidences, test_image_ids, tp, fp, images_test_pos_dir, 'gt.txt');
 
+[gt_ids, gt_bboxes, gt_isclaimed, tp, fp, dup] = ...
+    evaluate_detections(bboxes, confs, img_ids, gt_file, 1);
+visualize_detections_by_image(bboxes, confs, img_ids, tp, fp, test_pos_dir, gt_file);
 
+%% =================== 3. LBP + SVM ===================
+pos_lbp = getLBPs(pos_list, lbp_cell);
+neg_lbp = getLBPs(neg_list, lbp_cell);
+[w_lbp, b_lbp] = train_svm(pos_lbp, neg_lbp, npos, nneg);
 
-
-
-
-
-
-
-
-
-
-%% ------------------------------------LBP------------------------------------------
-pos_feature_list = getLBPs(pos_list);
-neg_feature_list = getLBPs(neg_list);
-%% Train svm
-%%dataset setting
-X = [pos_feature_list; neg_feature_list];
-y = zeros(npos+nneg,1);
-y(1:npos) = 1;
-
-%%fitting
-svm_model = fitcsvm(X,y,'BoxConstraint',1);
-%%
-w = svm_model.Beta;
-b = svm_model.Bias; 
-
-%% detect
 tic
-[test_bboxes, test_confidences, test_image_ids] = detect(w,b,images_test_pos_dir, 8, [128 64], 10, 0.8,2);
+[bboxes, confs, img_ids] = detect(w_lbp, b_lbp, test_pos_dir, ...
+    stride, window_size, n_scale, reduce_ratio, 2);
 toc
-%% evaluate
-[gt_ids, gt_bboxes, gt_isclaimed, tp, fp, duplicate_detections] = evaluate_detections(test_bboxes, ...
-    test_confidences, test_image_ids, 'gt.txt',1);
-%%
-visualize_detections_by_image(test_bboxes, test_confidences, test_image_ids, tp, fp, images_test_pos_dir, 'gt.txt');
 
+[gt_ids, gt_bboxes, gt_isclaimed, tp, fp, dup] = ...
+    evaluate_detections(bboxes, confs, img_ids, gt_file, 1);
+visualize_detections_by_image(bboxes, confs, img_ids, tp, fp, test_pos_dir, gt_file);
 
+%% =================== 4. HOG + LBP Hybrid ===================
+[w_hog, b_hog] = train_svm(pos_hog, neg_hog, npos, nneg);
+[w_lbp, b_lbp] = train_svm(pos_lbp, neg_lbp, npos, nneg);
 
-
-
-
-
-
-
-
-%% 추가 구현 ----------------------LBF + HOG--------------------------------
-pos_feature_list_H = getHOGs(pos_list,[8 8],[2 2]);
-neg_feature_list_H = getHOGs(neg_list,[8 8],[2 2]);
-pos_feature_list_L = getLBPs(pos_list);
-neg_feature_list_L = getLBPs(neg_list);
-
-%% svm_H
-%%dataset setting
-X = [pos_feature_list_H; neg_feature_list_H];
-y = zeros(npos+nneg,1);
-y(1:npos) = 1;
-svm_model_H = fitcsvm(X,y,'BoxConstraint',1);
-
-%% svm_L
-%%dataset setting
-X = [pos_feature_list_L; neg_feature_list_L];
-y = zeros(npos+nneg,1);
-y(1:npos) = 1;
-svm_model_L = fitcsvm(X,y,'BoxConstraint',1);
-
-%%
-w_H = svm_model_H.Beta;
-b_H = svm_model_H.Bias; 
-w_L = svm_model_L.Beta;
-b_L = svm_model_L.Bias; 
-
-%%
 tic
-[test_bboxes, test_confidences, test_image_ids] = detect_myextra(w_H,b_H,w_L,b_L,images_test_pos_dir, 8, [128 64], 10, 0.8);
+[bboxes, confs, img_ids] = detect_hybrid(w_hog, b_hog, w_lbp, b_lbp, ...
+    test_pos_dir, stride, window_size, n_scale, reduce_ratio);
 toc
-%% evaluate
-[gt_ids, gt_bboxes, gt_isclaimed, tp, fp, duplicate_detections] = evaluate_detections(test_bboxes, ...
-    test_confidences, test_image_ids, 'gt.txt',1);
-%%
-visualize_detections_by_image(test_bboxes, test_confidences, test_image_ids, tp, fp, images_test_pos_dir, 'gt.txt');
+
+[gt_ids, gt_bboxes, gt_isclaimed, tp, fp, dup] = ...
+    evaluate_detections(bboxes, confs, img_ids, gt_file, 1);
+visualize_detections_by_image(bboxes, confs, img_ids, tp, fp, test_pos_dir, gt_file);

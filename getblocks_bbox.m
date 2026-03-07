@@ -1,40 +1,35 @@
 function blocks = getblocks_bbox()
-b=[];
-for i = 12:2:64
-    b=[b; i i;i 2*i];
+% GETBLOCKS_BBOX Generate candidate block regions for cascade training.
+%   Returns Nx4 matrix of [x1 y1 x2 y2] block bounding boxes within a 64x128 window.
+
+WIN_W = 64;
+WIN_H = 128;
+STRIDES = [4 6];
+
+% Generate block sizes: square, tall (1:2), and wide (2:1)
+block_sizes = [];
+for s = 12:2:WIN_W
+    block_sizes = [block_sizes; s s; s 2*s];
 end
-for i = 12:2:32
-    b=[b; 2*i i];
+for s = 12:2:(WIN_W/2)
+    block_sizes = [block_sizes; 2*s s];
 end
-blocks=[];
-n=size(b,1);
-for i = 1:n
-    if (mod(64-b(i,1), 4)== 0 && mod(128-b(i,2), 4)==0)
-        sx = 1:4:64-b(i,1)+1;
-        sy = 1:4:128-b(i,2)+1;
-        [sp, n_sp] = getStratingPoint(sx,sy);
-        for j=1:n_sp
-            blocks = [blocks; sp(j,:) sp(j,:)+b(i,:)-[1 1]];
+
+% Generate starting points for each valid (block_size, stride) combination
+blocks = [];
+for i = 1:size(block_sizes, 1)
+    bw = block_sizes(i, 1);
+    bh = block_sizes(i, 2);
+    for stride = STRIDES
+        if mod(WIN_W - bw, stride) == 0 && mod(WIN_H - bh, stride) == 0
+            sx = 1:stride:(WIN_W - bw + 1);
+            sy = 1:stride:(WIN_H - bh + 1);
+            [gx, gy] = meshgrid(sx, sy);
+            starts = [gx(:), gy(:)];
+            ends = starts + [bw bh] - 1;
+            blocks = [blocks; starts, ends];
         end
     end
-    if (mod(64-b(i,1), 6)==0 && mod(128-b(i,2), 6)==0)
-        sx = 1:6:64-b(i,1)+1;
-        sy = 1:6:128-b(i,2)+1;
-        [sp, n_sp] = getStratingPoint(sx,sy);
-        for j=1:n_sp
-            blocks = [blocks; sp(j,:) sp(j,:)+b(i,:)-[1 1]];
-        end
-    end
 end
-blocks = unique(blocks,'rows');
-end
-function [sp, n] =getStratingPoint(sx,sy)
-nx = size(sx,2);
-ny = size(sy,2);
-sx = repmat(sx,ny,1);
-sx = reshape(sx,[],1);
-sy = repmat(sy,1,nx);
-sy = reshape(sy,[],1);
-sp = [sx sy];
-n=nx*ny;
+blocks = unique(blocks, 'rows');
 end
